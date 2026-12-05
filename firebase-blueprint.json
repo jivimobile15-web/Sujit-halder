@@ -1,0 +1,327 @@
+{
+  "entities": {
+    "SchoolConfig": {
+      "title": "SchoolConfig",
+      "description": "Global school branding and feature settings for রাধারানী আদর্শ বিদ্যামন্দির.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "description": "Display name of the school" },
+        "schoolSubtitle": { "type": "string", "description": "English or subtitle name" },
+        "address": { "type": "string", "description": "School address" },
+        "phone": { "type": "string", "description": "School contact phone" },
+        "logoKey": { "type": "string", "description": "Preset logo identifier or custom_base64" },
+        "logoImageBase64": { "type": "string", "description": "Optional custom school logo image encoded as Base64" },
+        "homeworkSubmissionEnabled": { "type": "boolean", "description": "Whether student homework submission is enabled" },
+        "academicSession": { "type": "string", "description": "Academic year string" },
+        "updatedBy": { "type": "string", "description": "UID of admin who last updated config" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["schoolName", "schoolSubtitle", "address", "phone", "logoKey", "homeworkSubmissionEnabled", "academicSession", "updatedBy", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized school administrator account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Admin email" },
+        "name": { "type": "string", "description": "Admin display name" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Active portal role session bound to the signed-in Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "role": { "type": "string", "enum": ["STUDENT", "TEACHER", "ADMIN"] },
+        "profileId": { "type": "string", "description": "Linked Student/Teacher document ID or admin" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "className": { "type": "string", "description": "Student class name or empty" },
+        "sectionName": { "type": "string", "description": "Student section name or empty" },
+        "assignedClasses": { "type": "array", "description": "Assigned class names for teacher" },
+        "assignedSubjects": { "type": "array", "description": "Assigned subject names for teacher" },
+        "assignedClassSections": { "type": "array", "description": "Assigned class|section keys for teacher" },
+        "studentCode": { "type": "string", "description": "Optional student code" },
+        "teacherCode": { "type": "string", "description": "Optional teacher code" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["uid", "role", "profileId", "displayName", "className", "sectionName", "assignedClasses", "assignedSubjects", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "School grade/class from KG-I to Class V with sections.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Class name e.g. KG-I, Class V" },
+        "sortOrder": { "type": "integer", "description": "Display sort order" },
+        "sections": { "type": "array", "description": "List of section names e.g. A, B" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["name", "sortOrder", "sections", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Subject belonging to a specific class.",
+      "type": "object",
+      "properties": {
+        "className": { "type": "string", "description": "Class name" },
+        "name": { "type": "string", "description": "Subject name" },
+        "bengaliName": { "type": "string", "description": "Bengali subject label" },
+        "colorHex": { "type": "string", "description": "Accent color hex" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["className", "name", "bengaliName", "colorHex", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record managed by Admin.",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string", "description": "Unique student ID" },
+        "name": { "type": "string", "description": "Student full name" },
+        "mobile": { "type": "string", "description": "Registered mobile number" },
+        "className": { "type": "string", "description": "Class name" },
+        "sectionName": { "type": "string", "description": "Section name" },
+        "rollNumber": { "type": "integer", "description": "Roll number" },
+        "parentName": { "type": "string", "description": "Parent or guardian name" },
+        "passwordSalt": { "type": "string", "description": "Random salt for password hash" },
+        "passwordHash": { "type": "string", "description": "SHA-256 salted password hash" },
+        "active": { "type": "boolean", "description": "Active status" },
+        "lastActiveAt": { "type": "string", "format": "date-time", "description": "Optional last login timestamp" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["studentCode", "name", "mobile", "className", "sectionName", "rollNumber", "parentName", "passwordSalt", "passwordHash", "active", "createdAt", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Teacher account with assigned classes and subjects.",
+      "type": "object",
+      "properties": {
+        "teacherCode": { "type": "string", "description": "Unique teacher ID" },
+        "name": { "type": "string", "description": "Teacher name" },
+        "mobile": { "type": "string", "description": "Mobile number" },
+        "email": { "type": "string", "description": "Email address" },
+        "assignedClasses": { "type": "array", "description": "Assigned class names" },
+        "assignedClassSections": { "type": "array", "description": "Assigned class|section keys" },
+        "assignedSubjects": { "type": "array", "description": "Assigned subject names" },
+        "passwordSalt": { "type": "string", "description": "Random salt" },
+        "passwordHash": { "type": "string", "description": "SHA-256 salted password hash" },
+        "active": { "type": "boolean", "description": "Active status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["teacherCode", "name", "mobile", "email", "assignedClasses", "assignedClassSections", "assignedSubjects", "passwordSalt", "passwordHash", "active", "createdAt", "updatedAt"]
+    },
+    "LoginLookup": {
+      "title": "LoginLookup",
+      "description": "Non-listable credential verification index keyed by sanitized ID or mobile.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["STUDENT", "TEACHER"] },
+        "profileId": { "type": "string", "description": "Target student or teacher document ID" },
+        "displayName": { "type": "string", "description": "Cached display name for portal session" },
+        "className": { "type": "string", "description": "Cached student class name" },
+        "sectionName": { "type": "string", "description": "Cached student section name" },
+        "studentCode": { "type": "string", "description": "Cached student ID" },
+        "teacherCode": { "type": "string", "description": "Cached teacher ID" },
+        "assignedClasses": { "type": "array", "description": "Cached teacher assigned classes" },
+        "assignedClassSections": { "type": "array", "description": "Cached teacher assigned class-sections" },
+        "assignedSubjects": { "type": "array", "description": "Cached teacher assigned subjects" },
+        "passwordSalt": { "type": "string", "description": "Random salt" },
+        "passwordHash": { "type": "string", "description": "SHA-256 salted password hash" },
+        "active": { "type": "boolean", "description": "Whether account is active" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["role", "profileId", "passwordSalt", "passwordHash", "active", "createdAt", "updatedAt"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Assigned daily homework for a class, section, and subject.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Short homework title" },
+        "description": { "type": "string", "description": "Detailed instructions" },
+        "className": { "type": "string", "description": "Target class name" },
+        "sectionName": { "type": "string", "description": "Target section name" },
+        "subjectName": { "type": "string", "description": "Subject name" },
+        "dateKey": { "type": "string", "description": "ISO date yyyy-MM-dd" },
+        "teacherId": { "type": "string", "description": "Author teacher ID or admin" },
+        "teacherName": { "type": "string", "description": "Author display name" },
+        "attachmentMetas": { "type": "array", "description": "Bounded attachment metadata list (max 5)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["title", "description", "className", "sectionName", "subjectName", "dateKey", "teacherId", "teacherName", "attachmentMetas", "createdAt", "updatedAt"]
+    },
+    "HomeworkAttachment": {
+      "title": "HomeworkAttachment",
+      "description": "Uploaded file payload (Image/PDF/DOC) linked to a homework item.",
+      "type": "object",
+      "properties": {
+        "homeworkId": { "type": "string" },
+        "className": { "type": "string" },
+        "sectionName": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer" },
+        "dataBase64": { "type": "string" },
+        "uploadedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["homeworkId", "className", "sectionName", "fileName", "mimeType", "sizeBytes", "dataBase64", "uploadedBy", "createdAt"]
+    },
+    "HomeworkView": {
+      "title": "HomeworkView",
+      "description": "Tracks whether a student has viewed a specific homework.",
+      "type": "object",
+      "properties": {
+        "homeworkId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "className": { "type": "string" },
+        "sectionName": { "type": "string" },
+        "viewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["homeworkId", "studentId", "studentName", "studentCode", "className", "sectionName", "viewedAt"]
+    },
+    "HomeworkSubmission": {
+      "title": "HomeworkSubmission",
+      "description": "Student homework submission and teacher check/remark.",
+      "type": "object",
+      "properties": {
+        "homeworkId": { "type": "string" },
+        "homeworkTitle": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "className": { "type": "string" },
+        "sectionName": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "note": { "type": "string" },
+        "attachmentId": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentMimeType": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "CHECKED"] },
+        "teacherRemark": { "type": "string" },
+        "checkedByTeacherId": { "type": "string" },
+        "checkedByTeacherName": { "type": "string" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["homeworkId", "homeworkTitle", "studentId", "studentName", "studentCode", "className", "sectionName", "subjectName", "note", "status", "teacherRemark", "submittedAt", "updatedAt"]
+    },
+    "SubmissionFile": {
+      "title": "SubmissionFile",
+      "description": "Uploaded photo/PDF/file attached to a student submission.",
+      "type": "object",
+      "properties": {
+        "homeworkId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "className": { "type": "string" },
+        "sectionName": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer" },
+        "dataBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["homeworkId", "studentId", "className", "sectionName", "fileName", "mimeType", "sizeBytes", "dataBase64", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "School and homework notifications.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "targetRole": { "type": "string", "enum": ["ALL", "STUDENT", "TEACHER"] },
+        "className": { "type": "string" },
+        "sectionName": { "type": "string" },
+        "homeworkId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "targetRole", "className", "sectionName", "senderName", "createdAt"]
+    },
+    "NotificationRead": {
+      "title": "NotificationRead",
+      "description": "Per-user read receipt for an in-app notification.",
+      "type": "object",
+      "properties": {
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["readAt"]
+    }
+  },
+  "firestore": {
+    "/school_config/{configId}": {
+      "schema": { "$ref": "#/entities/SchoolConfig" },
+      "description": "Global school configuration document (configId = main)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin accounts keyed by Firebase UID."
+    },
+    "/user_sessions/{uid}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "Active portal role session for the authenticated Firebase UID."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "School classes (KG-I to Class V) and their sections."
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Subjects organized by class."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student directory and credentials managed by Admin."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Teacher directory and class/subject assignments managed by Admin."
+    },
+    "/login_lookup/{lookupKey}": {
+      "schema": { "$ref": "#/entities/LoginLookup" },
+      "description": "Single-document lookup for verifying Student/Teacher ID or mobile + password."
+    },
+    "/homeworks/{homeworkId}": {
+      "schema": { "$ref": "#/entities/Homework" },
+      "description": "Homework assignments per class, section, subject, and date."
+    },
+    "/homework_attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/HomeworkAttachment" },
+      "description": "Stored attachment file payloads for homeworks."
+    },
+    "/homework_views/{viewId}": {
+      "schema": { "$ref": "#/entities/HomeworkView" },
+      "description": "Student homework viewed receipts."
+    },
+    "/homework_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/HomeworkSubmission" },
+      "description": "Student homework submissions and teacher check status/remarks."
+    },
+    "/submission_files/{fileId}": {
+      "schema": { "$ref": "#/entities/SubmissionFile" },
+      "description": "Uploaded files for student homework submissions."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Automated homework and admin announcements."
+    },
+    "/users/{uid}/notification_reads/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationRead" },
+      "description": "Per-user read markers for notifications."
+    }
+  }
+}

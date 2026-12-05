@@ -1,0 +1,6 @@
+{
+  "name": "রাধারানী বিদ্যামন্দির",
+  "description": "School Homework Management App for রাধারানী আদর্শ বিদ্যামন্দির (KG-I to Class V) with Student, Teacher, and Admin panels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

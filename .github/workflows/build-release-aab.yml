@@ -1,0 +1,126 @@
+name: Build Play Store AAB & Debug APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: "Run unit tests before building"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android App Bundle (.aab)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Ensure CI debug keystore exists
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Run unit tests (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_tests }}
+        run: gradle :app:testDebugUnitTest
+
+      - name: Build Debug APK (for direct phone testing)
+        run: gradle :app:assembleDebug
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: radharani-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+      - name: Prepare Upload Keystore and build Signed Release AAB
+        id: release_aab
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            {
+              echo "### Signed Release AAB Not Built Yet"
+              echo ""
+              echo "Your **Debug APK** built successfully and is attached above as \`radharani-debug-apk\`."
+              echo ""
+              echo "To build the **Google Play Store Release AAB (\`.aab\`)**, add these 3 repository secrets in **Settings > Secrets and variables > Actions**:"
+              echo "1. \`RELEASE_KEYSTORE_BASE64\` — Base64 string of your upload keystore (\`my-upload-key.jks\` with alias \`upload\`)"
+              echo "2. \`STORE_PASSWORD\` — Your keystore password"
+              echo "3. \`KEY_PASSWORD\` — Your key password"
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Missing GitHub Secrets: RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, or KEY_PASSWORD. Add them in Repo Settings > Secrets and variables > Actions to generate the Play Store AAB."
+              exit 1
+            else
+              echo "::warning::Release AAB skipped because signing secrets are not configured yet."
+              exit 0
+            fi
+          fi
+
+          KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+
+          export KEYSTORE_PATH="$KEYSTORE_FILE"
+          gradle :app:bundleRelease
+
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB_PATH" ]; then
+            echo "::error::Expected Release AAB not found at $AAB_PATH"
+            exit 1
+          fi
+
+          {
+            echo "### Play Store Release AAB Ready"
+            echo ""
+            echo "Download \`radharani-playstore-aab\` from the **Artifacts** section of this workflow run."
+            echo ""
+            echo "#### Upload Key Fingerprints (for Firebase Console if needed)"
+            echo '```'
+            keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload | grep -E "SHA1:|SHA256:" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          rm -f "$KEYSTORE_FILE"
+          echo "aab_built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Signed Release AAB artifact
+        if: ${{ steps.release_aab.outputs.aab_built == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: radharani-playstore-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30

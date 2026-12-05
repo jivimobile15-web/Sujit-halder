@@ -1,0 +1,2 @@
+# Place any .aab file in this folder and push to GitHub (or run ./scripts/aab-to-apk.sh)
+# to automatically generate a debug-signed Universal APK.

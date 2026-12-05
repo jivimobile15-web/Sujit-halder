@@ -1,0 +1,629 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global hardened helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'sujithalder15@gmail.com' &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasSession() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/user_sessions/$(request.auth.uid));
+    }
+
+    function sessionData() {
+      return get(/databases/$(database)/documents/user_sessions/$(request.auth.uid)).data;
+    }
+
+    function sessionRole() {
+      return sessionData().role;
+    }
+
+    function sessionProfileId() {
+      return sessionData().profileId;
+    }
+
+    function isSessionTeacher() {
+      return hasSession() && sessionRole() == 'TEACHER';
+    }
+
+    function isSessionTeacherAssigned(className) {
+      return isSessionTeacher() && className in sessionData().assignedClasses;
+    }
+
+    function isSessionTeacherForSubject(className, subjectName) {
+      return isSessionTeacher() &&
+             className in sessionData().assignedClasses &&
+             subjectName in sessionData().assignedSubjects;
+    }
+
+    function isSessionStudent() {
+      return hasSession() && sessionRole() == 'STUDENT';
+    }
+
+    function isSessionStudentInClassSection(className, sectionName) {
+      return isSessionStudent() &&
+             sessionData().className == className &&
+             sessionData().sectionName == sectionName;
+    }
+
+    function isCurrentSessionStudent(studentId) {
+      return isSessionStudent() && sessionProfileId() == studentId;
+    }
+
+    function isCurrentSessionTeacher(teacherId) {
+      return isSessionTeacher() && sessionProfileId() == teacherId;
+    }
+
+    // 3. Entity validation blueprints
+    function isValidSchoolConfig(data) {
+      return data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 120 &&
+             data.schoolSubtitle is string && data.schoolSubtitle.size() <= 120 &&
+             data.address is string && data.address.size() <= 200 &&
+             data.phone is string && data.phone.size() <= 40 &&
+             data.logoKey is string && data.logoKey.size() >= 1 && data.logoKey.size() <= 40 &&
+             data.homeworkSubmissionEnabled is bool &&
+             data.academicSession is string && data.academicSession.size() >= 2 && data.academicSession.size() <= 20 &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('logoImageBase64' in data) || (data.logoImageBase64 is string && data.logoImageBase64.size() <= 250000));
+    }
+
+    function isValidAdminUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidUserSession(data) {
+      return data.uid == request.auth.uid &&
+             data.role in ['STUDENT', 'TEACHER', 'ADMIN'] &&
+             data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.className is string && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() <= 20 &&
+             data.assignedClasses is list && data.assignedClasses.size() <= 20 &&
+             (data.assignedClasses.size() == 0 || data.assignedClasses[0] is string) &&
+             data.assignedSubjects is list && data.assignedSubjects.size() <= 30 &&
+             (data.assignedSubjects.size() == 0 || data.assignedSubjects[0] is string) &&
+             (!('assignedClassSections' in data) || (data.assignedClassSections is list && data.assignedClassSections.size() <= 40 && (data.assignedClassSections.size() == 0 || data.assignedClassSections[0] is string))) &&
+             (!('studentCode' in data) || (data.studentCode is string && data.studentCode.size() <= 40)) &&
+             (!('teacherCode' in data) || (data.teacherCode is string && data.teacherCode.size() <= 40)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTeacherSessionClaim(data) {
+      return isAdmin() || (
+        isValidId(data.profileId) &&
+        exists(/databases/$(database)/documents/teachers/$(data.profileId)) &&
+        get(/databases/$(database)/documents/teachers/$(data.profileId)).data.active == true &&
+        get(/databases/$(database)/documents/teachers/$(data.profileId)).data.assignedClasses == data.assignedClasses &&
+        get(/databases/$(database)/documents/teachers/$(data.profileId)).data.assignedSubjects == data.assignedSubjects
+      );
+    }
+
+    function isValidStudentSessionClaim(data) {
+      return isAdmin() || (
+        isValidId(data.profileId) &&
+        exists(/databases/$(database)/documents/students/$(data.profileId)) &&
+        get(/databases/$(database)/documents/students/$(data.profileId)).data.active == true &&
+        get(/databases/$(database)/documents/students/$(data.profileId)).data.className == data.className &&
+        get(/databases/$(database)/documents/students/$(data.profileId)).data.sectionName == data.sectionName
+      );
+    }
+
+    function isValidSchoolClass(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+             data.sections is list && data.sections.size() <= 15 &&
+             (data.sections.size() == 0 || data.sections[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSubject(data) {
+      return data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.bengaliName is string && data.bengaliName.size() <= 80 &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 12 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudent(data) {
+      return data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 40 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.mobile is string && data.mobile.size() <= 20 &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             data.rollNumber is int && data.rollNumber >= 0 && data.rollNumber <= 5000 &&
+             data.parentName is string && data.parentName.size() <= 100 &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 4 && data.passwordSalt.size() <= 64 &&
+             data.passwordHash is string && data.passwordHash.size() == 64 &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('lastActiveAt' in data) || (data.lastActiveAt is timestamp && data.lastActiveAt <= request.time));
+    }
+
+    function isValidTeacher(data) {
+      return data.teacherCode is string && data.teacherCode.size() >= 1 && data.teacherCode.size() <= 40 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.mobile is string && data.mobile.size() <= 20 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.assignedClasses is list && data.assignedClasses.size() <= 20 &&
+             (data.assignedClasses.size() == 0 || data.assignedClasses[0] is string) &&
+             data.assignedClassSections is list && data.assignedClassSections.size() <= 40 &&
+             (data.assignedClassSections.size() == 0 || data.assignedClassSections[0] is string) &&
+             data.assignedSubjects is list && data.assignedSubjects.size() <= 30 &&
+             (data.assignedSubjects.size() == 0 || data.assignedSubjects[0] is string) &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 4 && data.passwordSalt.size() <= 64 &&
+             data.passwordHash is string && data.passwordHash.size() == 64 &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLoginLookup(data) {
+      return data.role in ['STUDENT', 'TEACHER'] &&
+             data.profileId is string && isValidId(data.profileId) &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 4 && data.passwordSalt.size() <= 64 &&
+             data.passwordHash is string && data.passwordHash.size() == 64 &&
+             data.active is bool &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+             (!('className' in data) || (data.className is string && data.className.size() <= 40)) &&
+             (!('sectionName' in data) || (data.sectionName is string && data.sectionName.size() <= 20)) &&
+             (!('studentCode' in data) || (data.studentCode is string && data.studentCode.size() <= 40)) &&
+             (!('teacherCode' in data) || (data.teacherCode is string && data.teacherCode.size() <= 40)) &&
+             (!('assignedClasses' in data) || (data.assignedClasses is list && data.assignedClasses.size() <= 20)) &&
+             (!('assignedClassSections' in data) || (data.assignedClassSections is list && data.assignedClassSections.size() <= 40)) &&
+             (!('assignedSubjects' in data) || (data.assignedSubjects is list && data.assignedSubjects.size() <= 30)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHomework(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 5000 &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80 &&
+             data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 100 &&
+             data.attachmentMetas is list && data.attachmentMetas.size() <= 5 &&
+             (data.attachmentMetas.size() == 0 || data.attachmentMetas[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHomeworkAttachment(data) {
+      return data.homeworkId is string && isValidId(data.homeworkId) &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+             data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 120 &&
+             data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 800000 &&
+             data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 980000 &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidHomeworkView(data) {
+      return data.homeworkId is string && isValidId(data.homeworkId) &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+             data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 40 &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             data.viewedAt is timestamp && data.viewedAt <= request.time;
+    }
+
+    function isValidHomeworkSubmission(data) {
+      return data.homeworkId is string && isValidId(data.homeworkId) &&
+             data.homeworkTitle is string && data.homeworkTitle.size() >= 1 && data.homeworkTitle.size() <= 160 &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+             data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 40 &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80 &&
+             data.note is string && data.note.size() <= 2000 &&
+             data.status in ['SUBMITTED', 'CHECKED'] &&
+             data.teacherRemark is string && data.teacherRemark.size() <= 1000 &&
+             (!('attachmentId' in data) || (data.attachmentId is string && isValidId(data.attachmentId))) &&
+             (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 200)) &&
+             (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() <= 120)) &&
+             (!('checkedByTeacherId' in data) || (data.checkedByTeacherId is string && data.checkedByTeacherId.size() <= 128)) &&
+             (!('checkedByTeacherName' in data) || (data.checkedByTeacherName is string && data.checkedByTeacherName.size() <= 100)) &&
+             data.submittedAt is timestamp && data.submittedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSubmissionFile(data) {
+      return data.homeworkId is string && isValidId(data.homeworkId) &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+             data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 120 &&
+             data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 800000 &&
+             data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 980000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.targetRole in ['ALL', 'STUDENT', 'TEACHER'] &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+             data.sectionName is string && data.sectionName.size() >= 1 && data.sectionName.size() <= 20 &&
+             (!('homeworkId' in data) || (data.homeworkId is string && isValidId(data.homeworkId))) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // 4. Collection rules
+
+    match /school_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll(['schoolName', 'schoolSubtitle', 'address', 'phone', 'logoKey', 'homeworkSubmissionEnabled', 'academicSession', 'updatedBy', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['schoolName', 'schoolSubtitle', 'address', 'phone', 'logoKey', 'logoImageBase64', 'homeworkSubmissionEnabled', 'academicSession', 'updatedBy', 'updatedAt']) &&
+                       isValidSchoolConfig(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(configId) &&
+                       isValidSchoolConfig(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['schoolName', 'schoolSubtitle', 'address', 'phone', 'logoKey', 'logoImageBase64', 'homeworkSubmissionEnabled', 'academicSession', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(uid) &&
+                       incoming().uid == uid &&
+                       incoming().keys().hasAll(['uid', 'email', 'name', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'name', 'createdAt', 'updatedAt']) &&
+                       isValidAdminUser(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidAdminUser(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(uid) && request.auth.uid != uid;
+    }
+
+    match /user_sessions/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() &&
+                               isValidId(uid) &&
+                               request.auth.uid == uid &&
+                               isValidUserSession(incoming()) &&
+                               incoming().keys().hasAll(['uid', 'role', 'profileId', 'displayName', 'className', 'sectionName', 'assignedClasses', 'assignedSubjects', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['uid', 'role', 'profileId', 'displayName', 'className', 'sectionName', 'assignedClasses', 'assignedSubjects', 'assignedClassSections', 'studentCode', 'teacherCode', 'updatedAt']) &&
+                               (
+                                 (incoming().role == 'ADMIN' && isAdmin()) ||
+                                 (incoming().role == 'TEACHER' && isValidTeacherSessionClaim(incoming())) ||
+                                 (incoming().role == 'STUDENT' && isValidStudentSessionClaim(incoming()))
+                               );
+      allow delete: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+    }
+
+    match /classes/{classId} {
+      allow get: if isSignedIn() && isValidId(classId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() &&
+                       isValidId(classId) &&
+                       incoming().keys().hasAll(['name', 'sortOrder', 'sections', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'sortOrder', 'sections', 'createdAt', 'updatedAt']) &&
+                       isValidSchoolClass(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(classId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSchoolClass(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sortOrder', 'sections', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    match /subjects/{subjectId} {
+      allow get: if isSignedIn() && isValidId(subjectId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() &&
+                       isValidId(subjectId) &&
+                       incoming().keys().hasAll(['className', 'name', 'bengaliName', 'colorHex', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['className', 'name', 'bengaliName', 'colorHex', 'createdAt', 'updatedAt']) &&
+                       isValidSubject(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(subjectId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSubject(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['className', 'name', 'bengaliName', 'colorHex', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(subjectId);
+    }
+
+    match /students/{studentId} {
+      allow get: if isSignedIn() && isValidId(studentId) && (
+        isAdmin() ||
+        isSessionTeacherAssigned(existing().className) ||
+        isCurrentSessionStudent(studentId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isSessionTeacher() && resource.data.className in sessionData().assignedClasses)
+      );
+      allow create: if isAdmin() &&
+                       isValidId(studentId) &&
+                       incoming().keys().hasAll(['studentCode', 'name', 'mobile', 'className', 'sectionName', 'rollNumber', 'parentName', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['studentCode', 'name', 'mobile', 'className', 'sectionName', 'rollNumber', 'parentName', 'passwordSalt', 'passwordHash', 'active', 'lastActiveAt', 'createdAt', 'updatedAt']) &&
+                       isValidStudent(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(studentId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidStudent(incoming()) &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'name', 'mobile', 'className', 'sectionName', 'rollNumber', 'parentName', 'passwordSalt', 'passwordHash', 'active', 'lastActiveAt', 'updatedAt'])) ||
+                         (isCurrentSessionStudent(studentId) && incoming().diff(existing()).affectedKeys().hasOnly(['lastActiveAt', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(studentId);
+    }
+
+    match /teachers/{teacherId} {
+      allow get: if isSignedIn() && isValidId(teacherId) && (
+        isAdmin() || isCurrentSessionTeacher(teacherId)
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(teacherId) &&
+                       incoming().keys().hasAll(['teacherCode', 'name', 'mobile', 'email', 'assignedClasses', 'assignedClassSections', 'assignedSubjects', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teacherCode', 'name', 'mobile', 'email', 'assignedClasses', 'assignedClassSections', 'assignedSubjects', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidTeacher(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(teacherId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTeacher(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['teacherCode', 'name', 'mobile', 'email', 'assignedClasses', 'assignedClassSections', 'assignedSubjects', 'passwordSalt', 'passwordHash', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    match /login_lookup/{lookupKey} {
+      allow get: if isSignedIn() && isValidId(lookupKey);
+      allow list: if false;
+      allow create: if isAdmin() &&
+                       isValidId(lookupKey) &&
+                       incoming().keys().hasAll(['role', 'profileId', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['role', 'profileId', 'displayName', 'className', 'sectionName', 'studentCode', 'teacherCode', 'assignedClasses', 'assignedClassSections', 'assignedSubjects', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidLoginLookup(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(lookupKey) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidLoginLookup(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['role', 'profileId', 'displayName', 'className', 'sectionName', 'studentCode', 'teacherCode', 'assignedClasses', 'assignedClassSections', 'assignedSubjects', 'passwordSalt', 'passwordHash', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(lookupKey);
+    }
+
+    match /homeworks/{homeworkId} {
+      allow get: if isSignedIn() && isValidId(homeworkId) && (
+        isAdmin() ||
+        isSessionTeacherAssigned(existing().className) ||
+        isSessionStudentInClassSection(existing().className, existing().sectionName)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isSessionTeacher() && (resource.data.className in sessionData().assignedClasses || resource.data.teacherId == sessionData().profileId)) ||
+        (isSessionStudent() && resource.data.className == sessionData().className && resource.data.sectionName == sessionData().sectionName)
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(homeworkId) &&
+                       incoming().keys().hasAll(['title', 'description', 'className', 'sectionName', 'subjectName', 'dateKey', 'teacherId', 'teacherName', 'attachmentMetas', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'className', 'sectionName', 'subjectName', 'dateKey', 'teacherId', 'teacherName', 'attachmentMetas', 'createdAt', 'updatedAt']) &&
+                       isValidHomework(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (isSessionTeacherForSubject(incoming().className, incoming().subjectName) && incoming().teacherId == sessionProfileId())
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(homeworkId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().teacherId == existing().teacherId &&
+                       isValidHomework(incoming()) &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'className', 'sectionName', 'subjectName', 'dateKey', 'teacherName', 'attachmentMetas', 'updatedAt'])) ||
+                         (isSessionTeacherForSubject(existing().className, existing().subjectName) &&
+                          isSessionTeacherForSubject(incoming().className, incoming().subjectName) &&
+                          existing().teacherId == sessionProfileId() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'className', 'sectionName', 'subjectName', 'dateKey', 'attachmentMetas', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(homeworkId) && (
+        isAdmin() ||
+        (isSessionTeacherAssigned(existing().className) && existing().teacherId == sessionProfileId())
+      );
+    }
+
+    match /homework_attachments/{attachmentId} {
+      allow get: if isSignedIn() && isValidId(attachmentId) && (
+        isAdmin() ||
+        isSessionTeacherAssigned(existing().className) ||
+        isSessionStudentInClassSection(existing().className, existing().sectionName)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isSessionTeacher() && resource.data.className in sessionData().assignedClasses) ||
+        (isSessionStudent() && resource.data.className == sessionData().className && resource.data.sectionName == sessionData().sectionName)
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(attachmentId) &&
+                       incoming().keys().hasAll(['homeworkId', 'className', 'sectionName', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'uploadedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['homeworkId', 'className', 'sectionName', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'uploadedBy', 'createdAt']) &&
+                       isValidHomeworkAttachment(incoming()) &&
+                       (isAdmin() || isSessionTeacherAssigned(incoming().className));
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(attachmentId) && (
+        isAdmin() || isSessionTeacherAssigned(existing().className)
+      );
+    }
+
+    match /homework_views/{viewId} {
+      allow get: if isSignedIn() && isValidId(viewId) && (
+        isAdmin() ||
+        isSessionTeacherAssigned(existing().className) ||
+        isCurrentSessionStudent(existing().studentId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isSessionTeacher() && resource.data.className in sessionData().assignedClasses) ||
+        (isSessionStudent() && resource.data.studentId == sessionData().profileId)
+      );
+      allow create, update: if isSignedIn() &&
+                               isValidId(viewId) &&
+                               incoming().keys().hasAll(['homeworkId', 'studentId', 'studentName', 'studentCode', 'className', 'sectionName', 'viewedAt']) &&
+                               incoming().keys().hasOnly(['homeworkId', 'studentId', 'studentName', 'studentCode', 'className', 'sectionName', 'viewedAt']) &&
+                               isValidHomeworkView(incoming()) &&
+                               (
+                                 isAdmin() ||
+                                 (isCurrentSessionStudent(incoming().studentId) &&
+                                  isSessionStudentInClassSection(incoming().className, incoming().sectionName))
+                               );
+      allow delete: if isAdmin() && isValidId(viewId);
+    }
+
+    match /homework_submissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && (
+        isAdmin() ||
+        isSessionTeacherAssigned(existing().className) ||
+        isCurrentSessionStudent(existing().studentId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isSessionTeacher() && resource.data.className in sessionData().assignedClasses) ||
+        (isSessionStudent() && resource.data.studentId == sessionData().profileId)
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(submissionId) &&
+                       incoming().keys().hasAll(['homeworkId', 'homeworkTitle', 'studentId', 'studentName', 'studentCode', 'className', 'sectionName', 'subjectName', 'note', 'status', 'teacherRemark', 'submittedAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['homeworkId', 'homeworkTitle', 'studentId', 'studentName', 'studentCode', 'className', 'sectionName', 'subjectName', 'note', 'attachmentId', 'attachmentName', 'attachmentMimeType', 'status', 'teacherRemark', 'checkedByTeacherId', 'checkedByTeacherName', 'submittedAt', 'updatedAt']) &&
+                       isValidHomeworkSubmission(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (isCurrentSessionStudent(incoming().studentId) &&
+                          isSessionStudentInClassSection(incoming().className, incoming().sectionName) &&
+                          incoming().status == 'SUBMITTED' &&
+                          incoming().teacherRemark == '')
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(submissionId) &&
+                       isValidHomeworkSubmission(incoming()) &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().homeworkId == existing().homeworkId &&
+                       (
+                         isAdmin() ||
+                         (isCurrentSessionStudent(existing().studentId) &&
+                          existing().status != 'CHECKED' &&
+                          incoming().status == 'SUBMITTED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['note', 'attachmentId', 'attachmentName', 'attachmentMimeType', 'submittedAt', 'updatedAt'])) ||
+                         (isSessionTeacherAssigned(existing().className) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'teacherRemark', 'checkedByTeacherId', 'checkedByTeacherName', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(submissionId);
+    }
+
+    match /submission_files/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (
+        isAdmin() ||
+        isSessionTeacherAssigned(existing().className) ||
+        isCurrentSessionStudent(existing().studentId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isSessionTeacher() && resource.data.className in sessionData().assignedClasses) ||
+        (isSessionStudent() && resource.data.studentId == sessionData().profileId)
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(fileId) &&
+                       incoming().keys().hasAll(['homeworkId', 'studentId', 'className', 'sectionName', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt']) &&
+                       incoming().keys().hasOnly(['homeworkId', 'studentId', 'className', 'sectionName', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt']) &&
+                       isValidSubmissionFile(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (isCurrentSessionStudent(incoming().studentId) &&
+                          isSessionStudentInClassSection(incoming().className, incoming().sectionName))
+                       );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(fileId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        isAdmin() ||
+        isSessionTeacher() ||
+        (isSessionStudent() && resource.data.className in [sessionData().className, 'ALL'])
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isSessionTeacher() ||
+        (isSessionStudent() && resource.data.className in [sessionData().className, 'ALL'])
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       incoming().keys().hasAll(['title', 'message', 'targetRole', 'className', 'sectionName', 'senderName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'targetRole', 'className', 'sectionName', 'homeworkId', 'senderName', 'createdAt']) &&
+                       isValidNotification(incoming()) &&
+                       (isAdmin() || isSessionTeacherAssigned(incoming().className));
+      allow update: if isAdmin() &&
+                       isValidId(notificationId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidNotification(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'targetRole', 'className', 'sectionName', 'homeworkId']);
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /users/{uid}/notification_reads/{notificationId} {
+      allow get, list: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn() &&
+                               request.auth.uid == uid &&
+                               isValidId(notificationId) &&
+                               incoming().keys().hasAll(['readAt']) &&
+                               incoming().keys().hasOnly(['readAt']) &&
+                               incoming().readAt is timestamp && incoming().readAt <= request.time;
+      allow delete: if isSignedIn() && request.auth.uid == uid && isValidId(notificationId);
+    }
+  }
+}

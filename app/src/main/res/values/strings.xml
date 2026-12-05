@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">রাধারানী বিদ্যামন্দির</string>
+    <string name="school_full_name">রাধারানী আদর্শ বিদ্যামন্দির</string>
+    <string name="school_subtitle">Radharani Adarsha Vidyamandir</string>
+    <string name="school_tagline">KG-I থেকে Class V • দৈনিক হোমওয়ার্ক পোর্টাল</string>
+    <string name="sign_in_google">Google দিয়ে সাইন ইন করুন • Sign in with Google</string>
+    <string name="portal_login_title">স্কুল পোর্টাল লগইন • School Portal Login</string>
+    <string name="role_student">ছাত্র-ছাত্রী (Student)</string>
+    <string name="role_teacher">শিক্ষক (Teacher)</string>
+    <string name="role_admin">অ্যাডমিন (Admin)</string>
+</resources>
